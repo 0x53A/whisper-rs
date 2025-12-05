@@ -279,12 +279,16 @@ fn main() {
         config.define("CMAKE_CXX_COMPILER", "icpx");
     }
 
+    if cfg!(feature = "system-ggml") {
+        config.define("WHISPER_USE_SYSTEM_GGML", "ON");
+    }
+
     let destination = config.build();
 
     add_link_search_path(&out.join("build")).unwrap();
 
     println!("cargo:rustc-link-search=native={}", destination.display());
-    if cfg!(feature = "intel-sycl") {
+    if cfg!(feature = "intel-sycl") || cfg!(feature = "system-ggml") {
         println!("cargo:rustc-link-lib=whisper");
         println!("cargo:rustc-link-lib=ggml");
         println!("cargo:rustc-link-lib=ggml-base");
@@ -296,10 +300,14 @@ fn main() {
         println!("cargo:rustc-link-lib=static=ggml-cpu");
     }
     if cfg!(target_os = "macos") || cfg!(feature = "openblas") {
-        println!("cargo:rustc-link-lib=static=ggml-blas");
+        if cfg!(feature = "system-ggml") {
+            println!("cargo:rustc-link-lib=ggml-blas");
+        } else {
+            println!("cargo:rustc-link-lib=static=ggml-blas");
+        }
     }
     if cfg!(feature = "vulkan") {
-        if cfg!(feature = "intel-sycl") {
+        if cfg!(feature = "intel-sycl") || cfg!(feature = "system-ggml") {
             println!("cargo:rustc-link-lib=ggml-vulkan");
         } else {
             println!("cargo:rustc-link-lib=static=ggml-vulkan");
@@ -307,19 +315,35 @@ fn main() {
     }
 
     if cfg!(feature = "hipblas") {
-        println!("cargo:rustc-link-lib=static=ggml-hip");
+        if cfg!(feature = "system-ggml") {
+            println!("cargo:rustc-link-lib=ggml-hip");
+        } else {
+            println!("cargo:rustc-link-lib=static=ggml-hip");
+        }
     }
 
     if cfg!(feature = "metal") {
-        println!("cargo:rustc-link-lib=static=ggml-metal");
+        if cfg!(feature = "system-ggml") {
+            println!("cargo:rustc-link-lib=ggml-metal");
+        } else {
+            println!("cargo:rustc-link-lib=static=ggml-metal");
+        }
     }
 
     if cfg!(feature = "cuda") {
-        println!("cargo:rustc-link-lib=static=ggml-cuda");
+        if cfg!(feature = "system-ggml") {
+            println!("cargo:rustc-link-lib=ggml-cuda");
+        } else {
+            println!("cargo:rustc-link-lib=static=ggml-cuda");
+        }
     }
 
     if cfg!(feature = "openblas") {
-        println!("cargo:rustc-link-lib=static=ggml-blas");
+        if cfg!(feature = "system-ggml") {
+            println!("cargo:rustc-link-lib=ggml-blas");
+        } else {
+            println!("cargo:rustc-link-lib=static=ggml-blas");
+        }
     }
 
     if cfg!(feature = "intel-sycl") {

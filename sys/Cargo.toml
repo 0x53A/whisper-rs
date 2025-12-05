@@ -36,6 +36,7 @@ vulkan = []
 force-debug = []
 openmp = []
 intel-sycl = []
+system-ggml = []
 
 [build-dependencies]
 cmake = "0.1"
