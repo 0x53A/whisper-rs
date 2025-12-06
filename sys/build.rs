@@ -132,14 +132,13 @@ fn main() {
                 .clang_arg("-DGGML_USE_VULKAN=1");
         }
 
-        let bindings = bindings
+        bindings = bindings
             .clang_arg("-I./whisper.cpp/")
             .clang_arg("-I./whisper.cpp/include")
             .clang_arg("-I./whisper.cpp/ggml/include")
-            .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))
-            .generate();
+            .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()));
 
-        match bindings {
+        match bindings.generate() {
             Ok(b) => {
                 let out_path = PathBuf::from(env::var("OUT_DIR").unwrap());
                 b.write_to_file(out_path.join("bindings.rs"))
