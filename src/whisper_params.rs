@@ -36,7 +36,38 @@ pub struct SegmentCallbackData {
     pub text: String,
 }
 
+/// Token-level data including probability for confidence visualization.
+#[derive(Debug, Clone)]
+pub struct TokenCallbackData {
+    /// The token text
+    pub text: String,
+    /// Probability/confidence of the token (0.0 to 1.0)
+    pub p: f32,
+    /// Start time in centiseconds (10s of milliseconds)
+    pub t0: i64,
+    /// End time in centiseconds (10s of milliseconds)
+    pub t1: i64,
+    /// Token ID
+    pub id: i32,
+}
+
+/// Segment callback data with token-level information including probabilities.
+#[derive(Debug, Clone)]
+pub struct SegmentCallbackDataWithTokens {
+    /// Segment index
+    pub segment: i32,
+    /// Start time in centiseconds
+    pub start_timestamp: i64,
+    /// End time in centiseconds
+    pub end_timestamp: i64,
+    /// Full segment text
+    pub text: String,
+    /// Token-level data with probabilities
+    pub tokens: Vec<TokenCallbackData>,
+}
+
 type SegmentCallbackFn = Box<dyn FnMut(SegmentCallbackData)>;
+type SegmentCallbackWithTokensFn = Box<dyn FnMut(SegmentCallbackDataWithTokens)>;
 
 #[derive(Clone)]
 pub struct FullParams<'a, 'b> {
@@ -47,6 +78,7 @@ pub struct FullParams<'a, 'b> {
     progress_callback_safe: Option<Arc<Box<dyn FnMut(i32)>>>,
     abort_callback_safe: Option<Arc<Box<dyn FnMut() -> bool>>>,
     segment_calllback_safe: Option<Arc<SegmentCallbackFn>>,
+    segment_callback_with_tokens_safe: Option<Arc<SegmentCallbackWithTokensFn>>,
 }
 
 impl<'a, 'b> FullParams<'a, 'b> {
@@ -88,6 +120,7 @@ impl<'a, 'b> FullParams<'a, 'b> {
             progress_callback_safe: None,
             abort_callback_safe: None,
             segment_calllback_safe: None,
+            segment_callback_with_tokens_safe: None,
         }
     }
 
@@ -537,6 +570,204 @@ impl<'a, 'b> FullParams<'a, 'b> {
             }
             None => {
                 self.segment_calllback_safe = None;
+                self.fp.new_segment_callback = None;
+                self.fp.new_segment_callback_user_data = std::ptr::null_mut::<c_void>();
+            }
+        }
+    }
+
+    /// Set the callback for segment updates with token-level data including probabilities.
+    ///
+    /// This variant provides rich token information including:
+    /// - Token text
+    /// - Probability/confidence (0.0 to 1.0) - useful for confidence visualization
+    /// - Token timestamps
+    /// - Token ID
+    ///
+    /// See `set_segment_callback_safe` for a simpler version without token data.
+    /// **Warning** Can't be used with DTW. DTW will produce inconsistent callback invocation.
+    ///
+    /// Defaults to None.
+    pub fn set_segment_callback_safe_with_tokens<O, F>(&mut self, closure: O)
+    where
+        F: FnMut(SegmentCallbackDataWithTokens) + 'static,
+        O: Into<Option<F>>,
+    {
+        use std::ffi::{c_void, CStr};
+        use whisper_rs_sys::{whisper_context, whisper_state};
+
+        extern "C" fn trampoline<F>(
+            ctx: *mut whisper_context,
+            state: *mut whisper_state,
+            n_new: i32,
+            user_data: *mut c_void,
+        ) where
+            F: FnMut(SegmentCallbackDataWithTokens) + 'static,
+        {
+            unsafe {
+                let user_data = &mut *(user_data as *mut SegmentCallbackWithTokensFn);
+                let n_segments = whisper_rs_sys::whisper_full_n_segments_from_state(state);
+                let s0 = n_segments - n_new;
+
+                for i in s0..n_segments {
+                    let seg_text_ptr =
+                        whisper_rs_sys::whisper_full_get_segment_text_from_state(state, i);
+                    let seg_text = CStr::from_ptr(seg_text_ptr);
+
+                    let Ok(seg_text_str) = seg_text.to_str() else {
+                        continue;
+                    };
+
+                    let t0 = whisper_rs_sys::whisper_full_get_segment_t0_from_state(state, i);
+                    let t1 = whisper_rs_sys::whisper_full_get_segment_t1_from_state(state, i);
+
+                    // Extract tokens
+                    let n_tokens = whisper_rs_sys::whisper_full_n_tokens_from_state(state, i);
+                    let mut tokens = Vec::with_capacity(n_tokens as usize);
+
+                    for tok_idx in 0..n_tokens {
+                        let token_data = whisper_rs_sys::whisper_full_get_token_data_from_state(
+                            state, i, tok_idx,
+                        );
+
+                        let token_text_ptr = whisper_rs_sys::whisper_full_get_token_text_from_state(
+                            ctx, state, i, tok_idx,
+                        );
+
+                        if token_text_ptr.is_null() {
+                            continue;
+                        }
+
+                        let token_text = CStr::from_ptr(token_text_ptr);
+                        let Ok(token_str) = token_text.to_str() else {
+                            continue;
+                        };
+
+                        tokens.push(TokenCallbackData {
+                            text: token_str.to_string(),
+                            p: token_data.p,
+                            t0: token_data.t0,
+                            t1: token_data.t1,
+                            id: token_data.id,
+                        });
+                    }
+
+                    user_data(SegmentCallbackDataWithTokens {
+                        segment: i,
+                        start_timestamp: t0,
+                        end_timestamp: t1,
+                        text: seg_text_str.to_string(),
+                        tokens,
+                    });
+                }
+            }
+        }
+
+        match closure.into() {
+            Some(closure) => {
+                let closure = Box::new(closure) as SegmentCallbackWithTokensFn;
+                let closure = Box::new(closure);
+                let closure = Box::into_raw(closure);
+
+                self.fp.new_segment_callback_user_data = closure as *mut c_void;
+                self.fp.new_segment_callback = Some(trampoline::<SegmentCallbackWithTokensFn>);
+                self.segment_callback_with_tokens_safe = None;
+            }
+            None => {
+                self.segment_callback_with_tokens_safe = None;
+                self.fp.new_segment_callback = None;
+                self.fp.new_segment_callback_user_data = std::ptr::null_mut::<c_void>();
+            }
+        }
+    }
+
+    /// Set the callback for segment updates with token-level data including probabilities.
+    ///
+    /// This variant uses lossy UTF-8 handling, replacing invalid UTF-8 with the replacement character.
+    /// See `set_segment_callback_safe_with_tokens` for the strict UTF-8 version.
+    /// **Warning** Can't be used with DTW. DTW will produce inconsistent callback invocation.
+    ///
+    /// Defaults to None.
+    pub fn set_segment_callback_safe_with_tokens_lossy<O, F>(&mut self, closure: O)
+    where
+        F: FnMut(SegmentCallbackDataWithTokens) + 'static,
+        O: Into<Option<F>>,
+    {
+        use std::ffi::{c_void, CStr};
+        use whisper_rs_sys::{whisper_context, whisper_state};
+
+        extern "C" fn trampoline<F>(
+            ctx: *mut whisper_context,
+            state: *mut whisper_state,
+            n_new: i32,
+            user_data: *mut c_void,
+        ) where
+            F: FnMut(SegmentCallbackDataWithTokens) + 'static,
+        {
+            unsafe {
+                let user_data = &mut *(user_data as *mut SegmentCallbackWithTokensFn);
+                let n_segments = whisper_rs_sys::whisper_full_n_segments_from_state(state);
+                let s0 = n_segments - n_new;
+
+                for i in s0..n_segments {
+                    let seg_text_ptr =
+                        whisper_rs_sys::whisper_full_get_segment_text_from_state(state, i);
+                    let seg_text = CStr::from_ptr(seg_text_ptr);
+
+                    let t0 = whisper_rs_sys::whisper_full_get_segment_t0_from_state(state, i);
+                    let t1 = whisper_rs_sys::whisper_full_get_segment_t1_from_state(state, i);
+
+                    // Extract tokens
+                    let n_tokens = whisper_rs_sys::whisper_full_n_tokens_from_state(state, i);
+                    let mut tokens = Vec::with_capacity(n_tokens as usize);
+
+                    for tok_idx in 0..n_tokens {
+                        let token_data = whisper_rs_sys::whisper_full_get_token_data_from_state(
+                            state, i, tok_idx,
+                        );
+
+                        let token_text_ptr = whisper_rs_sys::whisper_full_get_token_text_from_state(
+                            ctx, state, i, tok_idx,
+                        );
+
+                        if token_text_ptr.is_null() {
+                            continue;
+                        }
+
+                        let token_text = CStr::from_ptr(token_text_ptr);
+
+                        tokens.push(TokenCallbackData {
+                            text: token_text.to_string_lossy().to_string(),
+                            p: token_data.p,
+                            t0: token_data.t0,
+                            t1: token_data.t1,
+                            id: token_data.id,
+                        });
+                    }
+
+                    user_data(SegmentCallbackDataWithTokens {
+                        segment: i,
+                        start_timestamp: t0,
+                        end_timestamp: t1,
+                        text: seg_text.to_string_lossy().to_string(),
+                        tokens,
+                    });
+                }
+            }
+        }
+
+        match closure.into() {
+            Some(closure) => {
+                let closure = Box::new(closure) as SegmentCallbackWithTokensFn;
+                let closure = Box::new(closure);
+                let closure = Box::into_raw(closure);
+
+                self.fp.new_segment_callback_user_data = closure as *mut c_void;
+                self.fp.new_segment_callback = Some(trampoline::<SegmentCallbackWithTokensFn>);
+                self.segment_callback_with_tokens_safe = None;
+            }
+            None => {
+                self.segment_callback_with_tokens_safe = None;
                 self.fp.new_segment_callback = None;
                 self.fp.new_segment_callback_user_data = std::ptr::null_mut::<c_void>();
             }

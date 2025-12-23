@@ -33,7 +33,10 @@ pub use whisper_ctx::WhisperContextParameters;
 use whisper_ctx::WhisperInnerContext;
 pub use whisper_ctx_wrapper::WhisperContext;
 pub use whisper_grammar::{WhisperGrammarElement, WhisperGrammarElementType};
-pub use whisper_params::{FullParams, SamplingStrategy, SegmentCallbackData};
+pub use whisper_params::{
+    FullParams, SamplingStrategy, SegmentCallbackData, SegmentCallbackDataWithTokens,
+    TokenCallbackData,
+};
 #[cfg(feature = "raw-api")]
 pub use whisper_rs_sys;
 pub use whisper_state::{WhisperSegment, WhisperState, WhisperStateSegmentIterator, WhisperToken};
