@@ -457,59 +457,58 @@ impl<'a, 'b> FullParams<'a, 'b> {
                     let text = whisper_rs_sys::whisper_full_get_segment_text_from_state(state, i);
                     let text = CStr::from_ptr(text);
 
-                    let Ok(text_str) = text.to_str() else {
-                        continue;
-                    };
-
                     let t0 = whisper_rs_sys::whisper_full_get_segment_t0_from_state(state, i);
                     let t1 = whisper_rs_sys::whisper_full_get_segment_t1_from_state(state, i);
 
-                    // Extract tokens
-                    let n_tokens = whisper_rs_sys::whisper_full_n_tokens_from_state(state, i);
-                    let mut tokens = Vec::with_capacity(n_tokens as usize);
+                    if let Ok(n) = text.to_str() {
+                        // Extract tokens
+                        let n_tokens = whisper_rs_sys::whisper_full_n_tokens_from_state(state, i);
+                        let mut tokens = Vec::with_capacity(n_tokens as usize);
 
-                    for tok_idx in 0..n_tokens {
-                        let token_data = whisper_rs_sys::whisper_full_get_token_data_from_state(
-                            state, i, tok_idx,
-                        );
+                        for tok_idx in 0..n_tokens {
+                            let token_data = whisper_rs_sys::whisper_full_get_token_data_from_state(
+                                state, i, tok_idx,
+                            );
 
-                        let token_text_ptr = whisper_rs_sys::whisper_full_get_token_text_from_state(
-                            ctx, state, i, tok_idx,
-                        );
+                            let token_text_ptr = whisper_rs_sys::whisper_full_get_token_text_from_state(
+                                ctx, state, i, tok_idx,
+                            );
 
-                        if token_text_ptr.is_null() {
-                            continue;
+                            if token_text_ptr.is_null() {
+                                continue;
+                            }
+
+                            let token_text = CStr::from_ptr(token_text_ptr);
+                            if let Ok(token_str) = token_text.to_str() {
+                                tokens.push(TokenCallbackData {
+                                    text: token_str.to_string(),
+                                    p: token_data.p,
+                                    t0: token_data.t0,
+                                    t1: token_data.t1,
+                                    id: token_data.id,
+                                });
+                            }
                         }
 
-                        let token_text = CStr::from_ptr(token_text_ptr);
-                        let Ok(token_str) = token_text.to_str() else {
-                            continue;
-                        };
-
-                        tokens.push(TokenCallbackData {
-                            text: token_str.to_string(),
-                            p: token_data.p,
-                            t0: token_data.t0,
-                            t1: token_data.t1,
-                            id: token_data.id,
-                        });
+                        user_data(SegmentCallbackData {
+                            segment: i,
+                            start_timestamp: t0,
+                            end_timestamp: t1,
+                            text: n.to_string(),
+                            tokens,
+                        })
                     }
-
-                    user_data(SegmentCallbackData {
-                        segment: i,
-                        start_timestamp: t0,
-                        end_timestamp: t1,
-                        text: text_str.to_string(),
-                        tokens,
-                    });
                 }
             }
         }
 
         match closure.into() {
             Some(closure) => {
+                // Stable address
                 let closure = Box::new(closure) as SegmentCallbackFn;
+                // Thin pointer
                 let closure = Box::new(closure);
+                // Raw pointer
                 let closure = Box::into_raw(closure);
 
                 self.fp.new_segment_callback_user_data = closure as *mut c_void;
@@ -524,12 +523,12 @@ impl<'a, 'b> FullParams<'a, 'b> {
         }
     }
 
-    /// Set the callback for segment updates with token-level data including probabilities.
+    /// Set the callback for segment updates.
     ///
-    /// This variant uses lossy UTF-8 handling, replacing invalid UTF-8 with the replacement character.
+    /// Provides a limited segment_callback to ensure safety with lossy handling of bad UTF-8 characters.
     /// Includes token-level data with probabilities for confidence visualization.
-    /// See `set_segment_callback_safe_with_tokens` for the strict UTF-8 version.
-    /// **Warning** Can't be used with DTW. DTW will produce inconsistent callback invocation.
+    /// See `set_new_segment_callback` if you need to use `whisper_context` and `whisper_state`.
+    /// **Warning** Can't be used with DTW. DTW will produce inconsistent callback invocation
     ///
     /// Defaults to None.
     pub fn set_segment_callback_safe_lossy<O, F>(&mut self, closure: O)
@@ -554,9 +553,8 @@ impl<'a, 'b> FullParams<'a, 'b> {
                 let s0 = n_segments - n_new;
 
                 for i in s0..n_segments {
-                    let seg_text_ptr =
-                        whisper_rs_sys::whisper_full_get_segment_text_from_state(state, i);
-                    let seg_text = CStr::from_ptr(seg_text_ptr);
+                    let text = whisper_rs_sys::whisper_full_get_segment_text_from_state(state, i);
+                    let text = CStr::from_ptr(text);
 
                     let t0 = whisper_rs_sys::whisper_full_get_segment_t0_from_state(state, i);
                     let t1 = whisper_rs_sys::whisper_full_get_segment_t1_from_state(state, i);
@@ -593,7 +591,7 @@ impl<'a, 'b> FullParams<'a, 'b> {
                         segment: i,
                         start_timestamp: t0,
                         end_timestamp: t1,
-                        text: seg_text.to_string_lossy().to_string(),
+                        text: text.to_string_lossy().to_string(),
                         tokens,
                     });
                 }
@@ -602,8 +600,11 @@ impl<'a, 'b> FullParams<'a, 'b> {
 
         match closure.into() {
             Some(closure) => {
+                // Stable address
                 let closure = Box::new(closure) as SegmentCallbackFn;
+                // Thin pointer
                 let closure = Box::new(closure);
+                // Raw pointer
                 let closure = Box::into_raw(closure);
 
                 self.fp.new_segment_callback_user_data = closure as *mut c_void;
