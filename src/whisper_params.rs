@@ -451,6 +451,7 @@ impl<'a, 'b> FullParams<'a, 'b> {
             unsafe {
                 let user_data = &mut *(user_data as *mut SegmentCallbackFn);
                 let n_segments = whisper_rs_sys::whisper_full_n_segments_from_state(state);
+                let s0 = n_segments - n_new;
                 //let user_data = user_data as *mut Box<dyn FnMut(SegmentCallbackData)>;
 
                 for i in s0..n_segments {
@@ -469,9 +470,10 @@ impl<'a, 'b> FullParams<'a, 'b> {
                                 state, i, tok_idx,
                             );
 
-                            let token_text_ptr = whisper_rs_sys::whisper_full_get_token_text_from_state(
-                                ctx, state, i, tok_idx,
-                            );
+                            let token_text_ptr =
+                                whisper_rs_sys::whisper_full_get_token_text_from_state(
+                                    ctx, state, i, tok_idx,
+                                );
 
                             if token_text_ptr.is_null() {
                                 continue;
