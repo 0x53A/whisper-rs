@@ -451,7 +451,7 @@ impl<'a, 'b> FullParams<'a, 'b> {
             unsafe {
                 let user_data = &mut *(user_data as *mut SegmentCallbackFn);
                 let n_segments = whisper_rs_sys::whisper_full_n_segments_from_state(state);
-                let s0 = n_segments - n_new;
+                //let user_data = user_data as *mut Box<dyn FnMut(SegmentCallbackData)>;
 
                 for i in s0..n_segments {
                     let text = whisper_rs_sys::whisper_full_get_segment_text_from_state(state, i);
@@ -461,7 +461,6 @@ impl<'a, 'b> FullParams<'a, 'b> {
                     let t1 = whisper_rs_sys::whisper_full_get_segment_t1_from_state(state, i);
 
                     if let Ok(n) = text.to_str() {
-                        // Extract tokens
                         let n_tokens = whisper_rs_sys::whisper_full_n_tokens_from_state(state, i);
                         let mut tokens = Vec::with_capacity(n_tokens as usize);
 
@@ -551,6 +550,7 @@ impl<'a, 'b> FullParams<'a, 'b> {
                 let user_data = &mut *(user_data as *mut SegmentCallbackFn);
                 let n_segments = whisper_rs_sys::whisper_full_n_segments_from_state(state);
                 let s0 = n_segments - n_new;
+                //let user_data = user_data as *mut Box<dyn FnMut(SegmentCallbackData)>;
 
                 for i in s0..n_segments {
                     let text = whisper_rs_sys::whisper_full_get_segment_text_from_state(state, i);
@@ -559,7 +559,6 @@ impl<'a, 'b> FullParams<'a, 'b> {
                     let t0 = whisper_rs_sys::whisper_full_get_segment_t0_from_state(state, i);
                     let t1 = whisper_rs_sys::whisper_full_get_segment_t1_from_state(state, i);
 
-                    // Extract tokens
                     let n_tokens = whisper_rs_sys::whisper_full_n_tokens_from_state(state, i);
                     let mut tokens = Vec::with_capacity(n_tokens as usize);
 
